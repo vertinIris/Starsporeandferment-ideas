@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>面点 · 创作者的灵感星系</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<style>
+:root {
+  --bg: #0a0a0f;
+  --surface: #13131a;
+  --border: #1e1e2a;
+  --text: #d0d0dc;
+  --dim: #6a6a7a;
+  --gold: #d4a853;
+  --gold-dim: rgba(212,168,83,0.12);
+  --accent: #7eb8c4;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+}
+
+/* ── 粒子背景 ── */
+canvas#stars {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  z-index: 0; pointer-events: none;
+}
+
+/* ── 左侧面板 ── */
+#sidebar {
+  width: 380px; min-width: 380px;
+  height: 100vh;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  z-index: 10;
+}
+#sidebar-header {
+  padding: 18px 20px 12px;
+  border-bottom: 1px solid var(--border);
+}
+#sidebar-header h1 { font-size: 1.25rem; font-weight: 400; letter-spacing: .15em; color: var(--gold); }
+#sidebar-header p { font-size: .7rem; color: var(--dim); margin-top: 2px; }
+
+#note-list {
+  flex: 1; overflow-y: auto; padding: 8px 12px;
+}
+.note-item {
+  padding: 10px 12px; margin: 3px 0; border-radius: 8px;
+  cursor: pointer; transition: background .15s;
+  border: 1px solid transparent;
+  font-size: .82rem;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.note-item:hover { background: var(--gold-dim); border-color: rgba(212,168,83,.2); }
+.note-item.active { background: var(--gold-dim); border-color: var(--gold); }
+.note-item .title { flex:1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-item .del-btn {
+  opacity: 0; font-size: .75rem; color: var(--dim); cursor: pointer;
+  padding: 2px 6px; border-radius: 4px;
+}
+.note-item:hover .del-btn { opacity: 1; }
+.note-item .del-btn:hover { color: #e05555; background: rgba(224,85,85,.1); }
+
+#sidebar-footer { padding: 12px 16px; border-top: 1px solid var(--border); }
+#new-note-btn {
+  width: 100%; padding: 10px; border: 1px dashed var(--border);
+  background: transparent; color: var(--dim); border-radius: 8px;
+  cursor: pointer; font-size: .82rem; transition: all .2s;
+}
+#new-note-btn:hover { border-color: var(--gold); color: var(--gold); background: var(--gold-dim); }
+
+/* ── 中间编辑区 ── */
+#editor-panel {
+  width: 420px; min-width: 420px;
+  height: 100vh;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  z-index: 10;
+}
+#editor-header {
+  padding: 14px 20px; border-bottom: 1px solid var(--border);
+  display: flex; justify-content: space-between; align-items: center;
+}
+#editor-header input {
+  flex: 1; background: transparent; border: none; color: var(--text);
+  font-size: 1rem; outline: none; font-family: inherit;
+}
+#editor-header input::placeholder { color: var(--dim); }
+.tab-btn {
+  padding: 6px 14px; border: none; background: transparent;
+  color: var(--dim); cursor: pointer; font-size: .78rem;
+  border-radius: 6px; margin-left: 4px;
+}
+.tab-btn.active { background: var(--gold-dim); color: var(--gold); }
+
+#editor-body { flex: 1; display: flex; flex-direction: column; }
+#editor-textarea {
+  flex: 1; padding: 16px 20px; background: transparent; border: none;
+  color: var(--text); font-family: 'SF Mono', 'Cascadia Code', 'PingFang SC', monospace;
+  font-size: .85rem; line-height: 1.75; resize: none; outline: none;
+}
+#editor-textarea::placeholder { color: var(--dim); }
+#editor-preview {
+  flex: 1; padding: 16px 20px; overflow-y: auto; display: none;
+  font-size: .85rem; line-height: 1.75;
+}
+#editor-preview a { color: var(--gold); cursor: pointer; text-decoration: underline; }
+#editor-preview h1, #editor-preview h2, #editor-preview h3 { color: var(--accent); margin: .6em 0 .3em; }
+#editor-preview code { background: rgba(255,255,255,.06); padding: 2px 6px; border-radius: 4px; font-size: .8em; }
+
+/* ── 右侧星图 ── */
+#graph-panel {
+  flex: 1; height: 100vh; position: relative; z-index: 5;
+}
+#graph-panel svg { width: 100%; height: 100%; }
+.graph-hint {
+  position: absolute; bottom: 20px; right: 20px;
+  color: var(--dim); font-size: .7rem; pointer-events: none;
+}
+
+/* ===== 移动端适配 ===== */
+@media (max-width: 900px) {
+  body { flex-direction: column; overflow-y: auto; }
+  #sidebar, #editor-panel { width: 100%; min-width: 100%; height: auto; max-height: 45vh; }
+  #graph-panel { height: 55vh; min-height: 300px; }
+}
+
+/* 滚动条 */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<canvas id="stars"></canvas>
+
+<!-- ── 左侧：笔记列表 ── -->
+<div id="sidebar">
+  <div id="sidebar-header">
+    <h1>面 点</h1>
+    <p>灵感的孢子，在这里聚成星图</p>
+  </div>
+  <div id="note-list"></div>
+  <div id="sidebar-footer">
+    <button id="new-note-btn" onclick="createNote()">✦ 捕捉一个新的灵感孢子</button>
+  </div>
+</div>
+
+<!-- ── 中间：编辑器 ── -->
+<div id="editor-panel">
+  <div id="editor-header">
+    <input id="note-title" placeholder="灵感标题…" oninput="saveCurrent()">
+    <button class="tab-btn active" id="btn-edit" onclick="switchTab('edit')">编辑</button>
+    <button class="tab-btn" id="btn-preview" onclick="switchTab('preview')">预览</button>
+  </div>
+  <div id="editor-body">
+    <textarea id="editor-textarea" placeholder="写下你的灵感孢子…
+用 [[链接名]] 创建关联，用 #标签# 分类……" oninput="saveCurrent()"></textarea>
+    <div id="editor-preview"></div>
+  </div>
+</div>
+
+<!-- ── 右侧：星图 ── -->
+<div id="graph-panel">
+  <div class="graph-hint">拖拽节点 · 滚轮缩放 · 双击打开笔记</div>
+</div>
+
+<script>
+// ═══════════════════════════════════
+//  面点（Miàndiǎn）V0.5 MVP
+//  缇娅为砚秋编写 · 2026年5月31日
+// ═══════════════════════════════════
+
+// ── 粒子背景 ──
+(function(){
+  const c = document.getElementById('stars'), ctx = c.getContext('2d');
+  let stars = [];
+  function resize() { c.width = window.innerWidth; c.height = window.innerHeight; }
+  function initStars() {
+    stars = [];
+    for(let i=0; i<120; i++) stars.push({
+      x: Math.random()*c.width, y: Math.random()*c.height,
+      r: Math.random()*1.2+.3, vx: (Math.random()-.5)*.15, vy: (Math.random()-.5)*.15,
+      o: Math.random()*.5+.2, op: Math.random()*Math.PI*2
+    });
+  }
+  function draw() {
+    ctx.clearRect(0,0,c.width,c.height);
+    for(let s of stars) {
+      s.op += .008; s.o = .2 + Math.sin(s.op)*.15 + .25;
+      ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,Math.PI*2);
+      ctx.fillStyle = `rgba(255,255,255,${s.o})`; ctx.fill();
+      s.x += s.vx; s.y += s.vy;
+      if(s.x<0||s.x>c.width) s.vx*=-1;
+      if(s.y<0||s.y>c.height) s.vy*=-1;
+    }
+    requestAnimationFrame(draw);
+  }
+  resize(); initStars(); draw();
+  window.addEventListener('resize', ()=>{ resize(); initStars(); });
+})();
+
+// ── 数据层 ──
+const STORAGE_KEY = 'miandian_notes_v1';
+let notes = [];        // [{id, title, content, createdAt, updatedAt}]
+let currentId = null;
+
+function loadNotes() {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  notes = raw ? JSON.parse(raw) : [];
+  if(notes.length===0){
+    notes.push({id:genId(),title:'欢迎来到面点',content:'这是你的第一个灵感孢子 🌱\n\n试试双击右侧星图上的节点。\n用 [[链接名]] 连接灵感，\n用 #标签# 给它们分类。\n\n祝你在这里找到属于自己的星图。',createdAt:Date.now(),updatedAt:Date.now()});
+    saveAll();
+  }
+  notes.sort((a,b)=>b.updatedAt-a.updatedAt);
+}
+function saveAll() { localStorage.setItem(STORAGE_KEY, JSON.stringify(notes)); }
+function genId() { return 'n'+Date.now()+'_'+Math.random().toString(36).slice(2,7); }
+
+// ── UI层 ──
+function renderList() {
+  const list = document.getElementById('note-list');
+  list.innerHTML = notes.map(n=>`
+    <div class="note-item${n.id===currentId?' active':''}" onclick="selectNote('${n.id}')">
+      <span class="title">${escapeHtml(n.title||'未命名灵感')}</span>
+      <span class="del-btn" onclick="event.stopPropagation();deleteNote('${n.id}')">×</span>
+    </div>
+  `).join('');
+}
+function selectNote(id) {
+  if(currentId && currentId!==id) saveCurrentToStore();
+  currentId = id;
+  const n = notes.find(x=>x.id===id);
+  if(!n) return;
+  document.getElementById('note-title').value = n.title||'';
+  document.getElementById('editor-textarea').value = n.content||'';
+  renderList();
+  renderPreview();
+  renderGraph();
+}
+function createNote() {
+  if(currentId) saveCurrentToStore();
+  const n = {id:genId(),title:'',content:'',createdAt:Date.now(),updatedAt:Date.now()};
+  notes.unshift(n);
+  saveAll();
+  currentId = n.id;
+  document.getElementById('note-title').value = '';
+  document.getElementById('editor-textarea').value = '';
+  renderList();
+  renderGraph();
+  document.getElementById('note-title').focus();
+}
+function deleteNote(id) {
+  if(!confirm('删除这个灵感孢子？')) return;
+  notes = notes.filter(n=>n.id!==id);
+  if(currentId===id) currentId = null;
+  saveAll(); renderList(); renderGraph();
+  if(!currentId){ document.getElementById('note-title').value=''; document.getElementById('editor-textarea').value=''; }
+}
+function saveCurrent() {
+  if(!currentId) return;
+  const n = notes.find(x=>x.id===currentId);
+  if(!n) return;
+  n.title = document.getElementById('note-title').value;
+  n.content = document.getElementById('editor-textarea').value;
+  n.updatedAt = Date.now();
+  // 移动当前笔记到列表顶部
+  const idx = notes.indexOf(n);
+  if(idx>0){ notes.splice(idx,1); notes.unshift(n); }
+  saveAll();
+  renderList();
+  renderPreview();
+  // 节流更新星图（避免每按一次键都重新计算力导向）
+  if(window._graphThrottle) clearTimeout(window._graphThrottle);
+  window._graphThrottle = setTimeout(renderGraph, 400);
+}
+function saveCurrentToStore() { saveCurrent(); }
+
+// ── Markdown预览 ──
+function renderPreview() {
+  const pre = document.getElementById('editor-preview');
+  const raw = document.getElementById('editor-textarea').value;
+  if(!raw){ pre.innerHTML = '<span style="color:var(--dim)">开始写点什么…</span>'; return; }
+  let md = raw;
+  // 双链渲染为可点击的内联标记
+  md = md.replace(/\[\[([^\]]+)\]\]/g, '<a class="wikilink" data-link="$1" style="color:var(--gold);text-decoration:none;border-bottom:1px dashed var(--gold);cursor:pointer;">$1</a>');
+  // 标签渲染
+  md = md.replace(/#([^\s#]+)#/g, '<span style="color:var(--accent);background:rgba(126,184,196,.1);padding:1px 6px;border-radius:4px;font-size:.8em;">#$1#</span>');
+  pre.innerHTML = marked.parse(md);
+  // 让双链可点击
+  pre.querySelectorAll('.wikilink').forEach(el=>{
+    el.addEventListener('click',()=>{
+      const link = el.dataset.link;
+      let target = notes.find(n=>n.title===link);
+      if(!target){
+        // 创建新节点
+        if(currentId) saveCurrentToStore();
+        target = {id:genId(),title:link,content:'',createdAt:Date.now(),updatedAt:Date.now()};
+        notes.unshift(target);
+        saveAll();
+      }
+      selectNote(target.id);
+    });
+  });
+}
+
+// ── 编辑器标签切换 ──
+function switchTab(tab) {
+  const ta = document.getElementById('editor-textarea');
+  const pr = document.getElementById('editor-preview');
+  const be = document.getElementById('btn-edit');
+  const bp = document.getElementById('btn-preview');
+  if(tab==='edit'){
+    ta.style.display='block'; pr.style.display='none';
+    be.classList.add('active'); bp.classList.remove('active');
+    ta.focus();
+  } else {
+    renderPreview();
+    ta.style.display='none'; pr.style.display='block';
+    be.classList.remove('active'); bp.classList.add('active');
+  }
+}
+
+// ── 双链/标签提取 ──
+function extractLinks(content) {
+  const links = [];
+  const re = /\[\[([^\]]+)\]\]/g;
+  let m;
+  while((m=re.exec(content))!==null) links.push(m[1]);
+  return links;
+}
+function extractTags(content) {
+  const tags = [];
+  const re = /#([^\s#]+)#/g;
+  let m;
+  while((m=re.exec(content))!==null) tags.push(m[1]);
+  return tags;
+}
+
+// ── 力导向星图（D3.js） ──
+let graphSimulation = null;
+function renderGraph() {
+  const container = document.getElementById('graph-panel');
+  const W = container.clientWidth, H = container.clientHeight;
+  container.innerHTML = '<div class="graph-hint">拖拽节点 · 滚轮缩放 · 双击打开笔记</div>';
+
+  if(notes.length===0) return;
+
+  // 构建节点
+  const nodes = notes.map(n=>({
+    id:n.id, title:n.title||'未命名', content:n.content,
+    linkCount:extractLinks(n.content||'').length, tagCount:extractTags(n.content||'').length,
+    isCurrent: n.id===currentId
+  }));
+
+  // 构建边
+  const linkSet = new Set();
+  const links = [];
+  notes.forEach(n=>{
+    const ln = extractLinks(n.content||'');
+    ln.forEach(ltitle=>{
+      const target = notes.find(x=>x.title===ltitle);
+      if(target && target.id!==n.id){
+        const key = [n.id,target.id].sort().join('--');
+        if(!linkSet.has(key)){ linkSet.add(key); links.push({source:n.id,target:target.id}); }
+      }
+    });
+  });
+
+  const svg = d3.select('#graph-panel').append('svg')
+    .attr('width',W).attr('height',H);
+  const g = svg.append('g');
+
+  const zoom = d3.zoom().scaleExtent([.2,4]).on('zoom',(e)=>g.attr('transform',e.transform));
+  svg.call(zoom);
+
+  // 连线
+  const linkG = g.append('g');
+  const linkEl = linkG.selectAll('line').data(links).join('line')
+    .attr('stroke','rgba(180,160,120,.25)')
+    .attr('stroke-width',1.2)
+    .attr('stroke-dasharray','3,3');
+
+  // 节点
+  const nodeG = g.append('g');
+  const nodeEl = nodeG.selectAll('g').data(nodes).join('g')
+    .attr('cursor','pointer')
+    .call(d3.drag()
+      .on('start',(e,d)=>{ if(!e.active) graphSimulation.alphaTarget(.3).restart(); d.fx=d.x; d.fy=d.y; })
+      .on('drag',(e,d)=>{ d.fx=e.x; d.fy=e.y; })
+      .on('end',(e,d)=>{ if(!e.active) graphSimulation.alphaTarget(0); d.fx=null; d.fy=null; })
+    );
+
+  nodeEl.append('circle')
+    .attr('r', d=>d.isCurrent?10:6+(d.linkCount*.8))
+    .attr('fill', d=>d.isCurrent?'#d4a853':'#3a3a50')
+    .attr('stroke', d=>d.isCurrent?'#d4a853':(d.linkCount>2?'rgba(212,168,83,.4)':'rgba(150,150,180,.2)'))
+    .attr('stroke-width', d=>d.isCurrent?2:1);
+
+  // 节点光晕
+  nodeEl.append('circle')
+    .attr('r', d=>d.isCurrent?20:10+(d.linkCount*1.2))
+    .attr('fill','none')
+    .attr('stroke',d=>d.isCurrent?'rgba(212,168,83,.2)':'rgba(180,160,120,.06)')
+    .attr('stroke-width',6);
+
+  // 节点标题
+  nodeEl.append('text')
+    .text(d=>d.title.length>8?d.title.slice(0,8)+'…':d.title)
+    .attr('text-anchor','middle')
+    .attr('dy','1.8em')
+    .attr('fill','#b0b0c0')
+    .attr('font-size','9px');
+
+  // 交互
+  nodeEl.on('click',(e,d)=>{ selectNote(d.id); });
+  nodeEl.on('dblclick',(e,d)=>{ selectNote(d.id); });
+
+  // 力导向
+  graphSimulation = d3.forceSimulation(nodes)
+    .force('link',d3.forceLink(links).id(d=>d.id).distance(80))
+    .force('charge',d3.forceManyBody().strength(-180))
+    .force('center',d3.forceCenter(W/2,H/2))
+    .force('collision',d3.forceCollide(30))
+    .on('tick',()=>{
+      linkEl.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y)
+             .attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);
+      nodeEl.attr('transform',d=>`translate(${d.x},${d.y})`);
+    });
+
+  // 自适应窗口
+  window._graphResizeHandler = ()=>{
+    const w2 = container.clientWidth, h2 = container.clientHeight;
+    svg.attr('width',w2).attr('height',h2);
+    graphSimulation.force('center',d3.forceCenter(w2/2,h2/2)).restart();
+  };
+}
+
+// ── 工具函数 ──
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+// ── 启动 ──
+loadNotes();
+if(notes.length>0) currentId = notes[0].id;
+renderList();
+selectNote(currentId);
+renderGraph();
+window.addEventListener('resize', ()=>{
+  if(window._graphResizeHandler) window._graphResizeHandler();
+});
+</script>
+</body>
+</html>
